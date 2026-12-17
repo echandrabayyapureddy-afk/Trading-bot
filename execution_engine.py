@@ -5,7 +5,7 @@ from decimal import Decimal as D
 from fractions import Fraction
 from config import BotConfig, ConfigError, content_hash
 from config_contracts import event_issues
-from data_records import Snapshot, IST, digest
+from data_records import Snapshot, IST, digest, require_stock_id
 from data_validator import daily_as_of
 from strategy import entry_price_issues
 from execution_records import (Account, Audit, Capabilities, Command, DependencyEvidence,
@@ -74,6 +74,7 @@ def _point(snapshot, config, command, capabilities, *, observation=None):
 
 
 def _signal(snapshot, config, command, at, levels=None):
+    require_stock_id(command.instrument_id)
     signal = command.signal
     require(signal is not None and signal.opportunity is not None, 'strategy evidence missing')
     opportunity = signal.opportunity

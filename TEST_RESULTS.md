@@ -1,3 +1,25 @@
+# Offline NIFTY 50 benchmark integration | local candidate
+
+Published baseline 523. New synthetic tests 15. Complete run 538 passed in
+118.444s. No failures, errors, skips or warnings reported. In command order
+the other focused suites passed 18, 58, 45, 38, 55, 66, 34, 13, 50, 39 and 19.
+All are included in the total. No real API, data, research or holdout tests.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python -W error -m unittest discover -s tests -p test_index_benchmark.py -q
+for suite in upstox_adapter data_layer regime_detector strategy execution accounting_risk suitability restricted_development config contracts review_regressions; do
+  PYTHONDONTWRITEBYTECODE=1 python -W error -m unittest discover -s tests -p "test_${suite}.py" -q
+done
+PYTHONDONTWRITEBYTECODE=1 python -W error -m unittest discover -s tests -q
+PYTHONDONTWRITEBYTECODE=1 python -W error development_readiness.py
+git diff --check
+sha256sum -c INDEX_BENCHMARK_REVIEW.sha256
+```
+
+The readiness inventory still reports BLOCKED and UNSEALED. Verify untracked
+files separately with git diff --no-index --check against /dev/null. Older
+reviews below refer to their respective historical trees.
+
 # Offline Upstox corrections F1-F3 | local re-review candidate
 
 Synthetic only. Focused results in command order were 18, 58, 45, 13, 50,

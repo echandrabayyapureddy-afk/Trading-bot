@@ -1,3 +1,10 @@
+## Offline NIFTY 50 regime integration · independent review pending
+
+[Regime replay](REGIME_LAYER.md) now accepts generated price-index releases via
+`regime_detector.replay_index`. See [the fixture contract](UPSTOX_ADAPTER.md).
+Diagnostics only. No token, network client or additional dependency is needed.
+The published adapter was closed in e842f506. Earlier pending headings are historical.
+
 ## Offline Upstox historical candle fixtures · pending review
 
 See [UPSTOX_ADAPTER.md](UPSTOX_ADAPTER.md) for synthetic V3 equity and

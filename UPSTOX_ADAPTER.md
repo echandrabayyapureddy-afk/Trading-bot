@@ -27,7 +27,24 @@ responsibility of their existing consumers. This adapter cannot certify complete
 For the benchmark call series.index_as_of(). The result is dated nontradable
 NIFTY 50 price-index OHLC, latest visible version per day. Reported volume is
 opaque. The current DailyBar contract requires RAW_SHARES, so no index-to-equity
-conversion or regime input bridge is supplied. The fixture key is a test binding.
+conversion is supplied. The fixture key is a test binding.
+
+## Offline NIFTY 50 integration
+
+The index source is SYNTHETIC / Upstox-V3-index-days-1. Each immutable
+IndexObservation preserves exact OHLC, the opaque reported integer volume,
+session close, availability, revision and release digest. A missing volume field
+remains unsupported. No adjustment evidence is inferred. Only the price levels
+enter the existing numerical kernel. See REGIME_LAYER.md and the runnable
+tests/test_index_benchmark.py for replay_index.
+
+The default index_as_of() checks the full request. Replay uses
+index_as_of(decision_prefix=True) with the cutoff set on a frozen copy. It
+requires every expected session through the exchange date and rejects premature
+or out-of-range rows. Never replay past decisions from a final selected series.
+The reserved ID, key and display name are denied as stocks in the buy path,
+sizing and ledger purchases. These synthetic contracts cannot authenticate
+arbitrary externally relabelled data or establish real supplier completeness.
 
 ## Source and release checks after independent review
 

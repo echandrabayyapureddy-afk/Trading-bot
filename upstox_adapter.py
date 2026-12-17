@@ -1,6 +1,6 @@
 """Offline V3 days/1 fixture decoder. No transport, credentials or research access."""
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import json
 import re
@@ -8,7 +8,8 @@ from typing import Literal
 
 from config import ConfigError, Validated, utc_instant
 from data_fetcher import ProviderUnavailable, ingest_ordered_fixture
-from data_records import DailyBar, Snapshot, digest, UPSTOX_EQUITY_SOURCE
+from data_records import (DailyBar, IST, Snapshot, digest, UPSTOX_EQUITY_SOURCE,
+                          UPSTOX_INDEX_SOURCE, require_stock_id)
 from data_validator import daily_as_of, validate_daily
 
 
@@ -27,8 +28,10 @@ class Request(Validated):
         if self.basis == 'NIFTY_50_PRICE_INDEX':
             if (self.key, self.instrument_id) != ('NSE_INDEX|Nifty 50', 'NIFTY_50'):
                 raise ConfigError('wrong NIFTY 50 binding')
-        elif not re.fullmatch(r'NSE_EQ\|SYNTHETIC_[A-Z0-9_]+', self.key) or self.instrument_id == 'NIFTY_50':
+        elif not re.fullmatch(r'NSE_EQ\|SYNTHETIC_[A-Z0-9_]+', self.key):
             raise ConfigError('synthetic equity key required')
+        else:
+            require_stock_id(self.instrument_id)
 
 
 @dataclass(frozen=True)
@@ -54,7 +57,7 @@ class Release:
 
 
 @dataclass(frozen=True)
-class IndexObservation:
+class IndexObservation(Validated):
     trading_date: date
     session_close: datetime
     available_at: datetime
@@ -65,9 +68,17 @@ class IndexObservation:
     low: Decimal
     close: Decimal
     reported_volume: int
-    instrument_id: str = 'NIFTY_50'
-    origin: str = 'SYNTHETIC'
-    basis: str = 'NONTRADABLE_PRICE_INDEX'
+    instrument_id: Literal['NIFTY_50'] = 'NIFTY_50'
+    origin: Literal['SYNTHETIC'] = 'SYNTHETIC'
+    basis: Literal['NONTRADABLE_PRICE_INDEX'] = 'NONTRADABLE_PRICE_INDEX'
+    provider: Literal['SYNTHETIC'] = UPSTOX_INDEX_SOURCE[0]
+    provider_version: Literal['Upstox-V3-index-days-1'] = UPSTOX_INDEX_SOURCE[1]
+
+    def validate(self):
+        if (self.revision < 0 or self.reported_volume < 0
+                or utc_instant(self.available_at) < utc_instant(self.session_close)
+                or not 0 < self.low <= min(self.open, self.close) <= max(self.open, self.close) <= self.high):
+            raise ConfigError('invalid index observation')
 
 
 def _unique(pairs):
@@ -134,11 +145,15 @@ class FixtureSeries:
         if self.metadata.bars:
             raise ConfigError('row-free synthetic metadata required')
 
-    def _decode(self):
+    def _decode(self, end=None):
         request = self.request
         cutoff = utc_instant(self.decision)
         calendar = self.metadata.calendar
-        sessions = calendar.sessions(request.start, request.end, cutoff)
+        if end is None:
+            end = request.end
+        if type(end) is not date or not request.start < end <= request.end:
+            raise ConfigError('index range outside fixture')
+        sessions = calendar.sessions(request.start, end, cutoff)
         closes = {d.trading_date: utc_instant(d.segments[-1].closes) for d in sessions}
         if not closes or max(closes.values()) > cutoff:
             raise ConfigError('empty or incomplete session range')
@@ -155,9 +170,6 @@ class FixtureSeries:
                 if day not in closes or available < closes[day]:
                     raise ConfigError('unexpected session or premature release')
                 if request.basis == 'NIFTY_50_PRICE_INDEX':
-                    o, h, low, c = prices
-                    if not 0 < low <= min(o, c) <= max(o, c) <= h:
-                        raise ConfigError('invalid index prices')
                     bar = IndexObservation(day, closes[day], available, release.revision,
                                            evidence, *prices, volume)
                 else:
@@ -194,7 +206,9 @@ class FixtureSeries:
             raise ConfigError(', '.join(result.reasons))
         return snapshot
 
-    def index_as_of(self) -> tuple[IndexObservation, ...]:
+    def index_as_of(self, *, decision_prefix=False) -> tuple[IndexObservation, ...]:
         if self.request.basis != 'NIFTY_50_PRICE_INDEX':
             raise ConfigError('benchmark fixture required')
-        return tuple(group[-1] for group in self._decode().values())
+        # Replay may use the complete exchange-day prefix, never an arbitrary shorter tail.
+        end = self.decision.astimezone(IST).date() + timedelta(days=1) if decision_prefix else None
+        return tuple(group[-1] for group in self._decode(end).values())

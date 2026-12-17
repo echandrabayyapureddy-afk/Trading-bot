@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal as D, localcontext, DecimalException
 from typing import Literal, Protocol
 from config import BotConfig, StrategyConfig, RegimeConfig, Candidate, Validated, ConfigError, content_hash
-from data_records import Snapshot, IST, digest
+from data_records import Snapshot, IST, digest, require_stock_id
 from data_validator import daily_as_of
 from data_fetcher import period_bounds, completed_candle
 from regime_detector import BenchmarkBinding, RegimeResult, replay as regime_replay, NUMERIC
@@ -242,6 +242,7 @@ class EMACrossoverStrategy:
         config.validate()
         if config.strategy!=replace(StrategyConfig(),candidate=config.strategy.candidate) or config.regime!=RegimeConfig() or config.execution.operator_delay_sessions!=1:
             raise ConfigError('approved baseline only')
+        require_stock_id(instrument_id)
         # Bind supplied evidence to an independently reproducible Prompt 4 replay,
         # including confirmation history, benchmark, config, vintage and cutoff.
         expected=regime_replay(benchmark_snapshot,config,benchmark,benchmark_start,decisions)

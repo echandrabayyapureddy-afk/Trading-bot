@@ -1,10 +1,11 @@
 """Prompt 4: synthetic daily regime contracts. No trade or research authorization."""
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal as D, Context, localcontext, DecimalException
 from typing import Literal
-from config import BotConfig, RegimeConfig, Validated, ConfigError, content_hash
-from data_records import Snapshot, DailyBar, IST, digest, UPSTOX_EQUITY_SOURCE
+from config import BotConfig, RegimeConfig, Validated, ConfigError, content_hash, utc_instant
+from data_records import Snapshot, DailyBar, IST, digest, UPSTOX_EQUITY_SOURCE, UPSTOX_INDEX_SOURCE
+from upstox_adapter import FixtureSeries, IndexObservation
 from data_validator import daily_as_of
 
 Regime = Literal['TRENDING_UP', 'TRENDING_DOWN', 'SIDEWAYS', 'HIGH_RISK']
@@ -92,6 +93,12 @@ class RegimeResult(Validated):
     trade_authorized: Literal[False] = False
 
 
+@dataclass(frozen=True, slots=True)
+class IndexRegimeResult(RegimeResult):
+    """Offline diagnostics only. Stock suitability requires the exact base type."""
+    price_basis: Literal['NONTRADABLE_PRICE_INDEX'] = 'NONTRADABLE_PRICE_INDEX'
+
+
 def _smooth(values, period):
     """SMA seed followed by Wilder averages; values contains no unavailable slots."""
     out = [None] * len(values)
@@ -131,8 +138,8 @@ def _indicator_series(bars, cfg):
     """Internal numeric kernel. Public replay must first pass Prompt 3 quality gate."""
     if not bars:
         return ()
-    if any(type(b) is not DailyBar for b in bars):
-        raise ConfigError('raw DailyBar input required; adjusted views unsupported')
+    if type(bars[0]) not in (DailyBar, IndexObservation) or any(type(b) is not type(bars[0]) for b in bars):
+        raise ConfigError('homogeneous raw bars or nontradable index levels required')
     with localcontext(NUMERIC):
         closes = [b.close for b in bars]
         ema = [None] * len(bars)
@@ -207,17 +214,33 @@ def replay(snapshot: Snapshot, config: BotConfig, benchmark: BenchmarkBinding,
     """
     if type(snapshot) is not Snapshot or type(config) is not BotConfig or type(benchmark) is not BenchmarkBinding:
         raise ConfigError('typed snapshot/config/benchmark required')
+    return _replay(snapshot, config, benchmark, initialization_start, decisions)
+
+
+def replay_index(series: FixtureSeries, config: BotConfig, benchmark: BenchmarkBinding,
+                 initialization_start: date, decisions: tuple[datetime, ...]) -> tuple[IndexRegimeResult, ...]:
+    """Replay one immutable synthetic index archive, decoding each vintage independently."""
+    if (type(series) is not FixtureSeries or type(config) is not BotConfig
+            or type(benchmark) is not BenchmarkBinding or series.request.basis != 'NIFTY_50_PRICE_INDEX'):
+        raise ConfigError('typed index series/config/benchmark required')
+    if initialization_start != series.request.start:
+        raise ConfigError('index initialization must match fixture start')
+    return _replay(series.metadata, config, benchmark, initialization_start, decisions, series)
+
+
+def _replay(snapshot, config, benchmark, initialization_start, decisions, series=None):
+    result_type = RegimeResult if series is None else IndexRegimeResult
     if type(initialization_start) is not date or type(decisions) is not tuple:
         raise ConfigError('explicit initialization date and tuple of decisions required')
     if config.regime != RegimeConfig():
         raise ConfigError('Prompt 4 supports approved regime baseline only; no tuning')
     config.validate()
-    if config.data.snapshot_sha256 is not None and config.data.snapshot_sha256 != digest(snapshot):
+    if config.data.snapshot_sha256 is not None and config.data.snapshot_sha256 != digest(snapshot if series is None else series):
         raise ConfigError('snapshot pin mismatch')
     for value in decisions:
         if type(value) is not datetime or value.utcoffset() is None:
             raise ConfigError('aware decision timestamps required')
-    if any(a > b for a,b in zip(decisions,decisions[1:])):
+    if any(utc_instant(a) > utc_instant(b) for a,b in zip(decisions,decisions[1:])):
         raise ConfigError('out-of-order decisions; replay chronologically')
     results, state = [], Confirmation()
     last_session, last_sources, last_ids = None, (), ()
@@ -226,26 +249,37 @@ def replay(snapshot: Snapshot, config: BotConfig, benchmark: BenchmarkBinding,
         reasons, bars, identities = [], (), ()
         session, ordinal = None, None
         try:
+            cutoff = utc_instant(decision)
             end = decision.astimezone(IST).date()+timedelta(days=1)
-            sessions = snapshot.calendar.sessions(initialization_start,end,decision)
-            complete = [s for s in sessions if s.segments[-1].closes <= decision]
+            sessions = snapshot.calendar.sessions(initialization_start,end,cutoff)
+            complete = [s for s in sessions if utc_instant(s.segments[-1].closes) <= cutoff]
             if not complete:
                 raise ConfigError('no_completed_session')
             session, ordinal = complete[-1].trading_date, len(complete)-1
-            bars, quality = daily_as_of(snapshot,benchmark.instrument_id,initialization_start,
-                                        session+timedelta(days=1),decision)
-            if quality.status != 'VALID':
-                reasons.append('daily_quality_rejected')
-            reasons.extend(quality.reasons)
+            if series is None:
+                bars, quality = daily_as_of(snapshot,benchmark.instrument_id,initialization_start,
+                                            session+timedelta(days=1),cutoff)
+                if quality.status != 'VALID':
+                    reasons.append('daily_quality_rejected')
+                reasons.extend(quality.reasons)
+                if (benchmark.provider, benchmark.provider_version) == UPSTOX_INDEX_SOURCE:
+                    reasons.append('index_requires_nontradable_series')
+            else:
+                if (benchmark.instrument_id != series.request.instrument_id or
+                        (benchmark.provider, benchmark.provider_version) != UPSTOX_INDEX_SOURCE):
+                    raise ConfigError('index_binding_mismatch')
+                if cutoff > utc_instant(series.decision) or end > series.request.end:
+                    raise ConfigError('stale_index_archive')
+                bars = replace(series, decision=cutoff).index_as_of(decision_prefix=True)
             if ((benchmark.provider, benchmark.provider_version) == UPSTOX_EQUITY_SOURCE
                     or any((b.provider, b.provider_version) == UPSTOX_EQUITY_SOURCE for b in bars)):
                 reasons.append('equity_source_cannot_supply_benchmark')
-            if benchmark.available_at > decision:
+            if utc_instant(benchmark.available_at) > cutoff:
                 reasons.append('benchmark_evidence_unavailable')
             if config.data.calendar_version is not None and config.data.calendar_version != snapshot.calendar.version:
                 reasons.append('calendar_pin_mismatch')
             for b in bars:
-                if (b.price_basis,b.volume_basis,b.corporate_action_treatment) != ('RAW','RAW_SHARES','UNADJUSTED'):
+                if series is None and (b.price_basis,b.volume_basis,b.corporate_action_treatment) != ('RAW','RAW_SHARES','UNADJUSTED'):
                     reasons.append('unsupported_benchmark_basis')
                 if (b.provider,b.provider_version) != (benchmark.provider,benchmark.provider_version):
                     reasons.append('benchmark_source_mismatch')
@@ -254,9 +288,12 @@ def replay(snapshot: Snapshot, config: BotConfig, benchmark: BenchmarkBinding,
                     if pin is not None and pin != getattr(b,key):
                         reasons.append('config_'+key+'_mismatch')
             identities = tuple(i for i in snapshot.identities if i.instrument_id==benchmark.instrument_id and
-                               i.available_at<=decision and any(i.start<=b.trading_date<i.end for b in bars))
+                               utc_instant(i.available_at)<=cutoff and any(i.start<=b.trading_date<i.end for b in bars))
+            if series is not None and identities:
+                # The archive has a fixed index binding, never a stock listing.
+                reasons.append('index_has_equity_identity')
             # Reject any known action affecting this synthetic index history; no implicit adjustment.
-            if any(a.instrument_id==benchmark.instrument_id and a.known_at<=decision and
+            if any(a.instrument_id==benchmark.instrument_id and utc_instant(a.known_at)<=cutoff and
                    initialization_start < a.effective_date<=session for a in snapshot.actions):
                 reasons.append('benchmark_action_requires_unsupported_basis')
         except ConfigError as exc:
@@ -284,7 +321,7 @@ def replay(snapshot: Snapshot, config: BotConfig, benchmark: BenchmarkBinding,
         if state.confirmed!='TRENDING_UP': blocking.append('no_confirmed_trending_up')
         available = max([decision] + [b.available_at for b in bars] + [i.available_at for i in identities])
         # decision is the conservative availability of this audited evaluation, incl. confirmation history.
-        results.append(RegimeResult(decision,session,'REJECTED' if reasons else 'VALID',
+        results.append(result_type(decision,session,'REJECTED' if reasons else 'VALID',
             'READY' if ready else 'UNKNOWN',tuple(sorted(set(reasons+list(missing)))), values,
             candidate,state,veto,not blocking,tuple(sorted(set(blocking))),initialization_start,
             digest((initialization_start,sources,ids,cal_hash,binding_hash,cfg_hash)),sources,ids,

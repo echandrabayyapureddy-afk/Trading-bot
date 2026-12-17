@@ -11,6 +11,12 @@ from config import Validated, ConfigError, utc_instant
 IST = ZoneInfo('Asia/Kolkata')
 # Only equity DailyBars use this source. Index observations are separate.
 UPSTOX_EQUITY_SOURCE = ('SYNTHETIC', 'Upstox-V3-days-1')
+UPSTOX_INDEX_SOURCE = ('SYNTHETIC', 'Upstox-V3-index-days-1')
+
+
+def require_stock_id(instrument):
+    if type(instrument) is not str or instrument.strip().upper() in ('NIFTY_50', 'NSE_INDEX|NIFTY 50', 'NIFTY 50'):
+        raise ConfigError('nontradable benchmark cannot be a stock')
 
 
 def canonical(value):
@@ -136,6 +142,8 @@ class DailyBar(Validated):
     def validate(self):
         if self.revision < 0 or not all(x.strip() for x in (self.instrument_id, self.symbol, self.provider, self.provider_version, self.evidence)):
             raise ConfigError('missing provenance or invalid revision')
+        if (self.provider, self.provider_version) == UPSTOX_INDEX_SOURCE:
+            raise ConfigError('index source cannot produce DailyBar')
         # Bad finite OHLC facts remain representable for rejection reports.
 
 

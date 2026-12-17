@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from decimal import Decimal as D
 from fractions import Fraction as F
 from config import RiskConfig
+from data_records import require_stock_id
 from execution_engine import exact, require
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +24,7 @@ class RiskResult:
 
 def assess_quantity(quantity, instrument, low, high, stop, equity, buying_power, gross,
                     held_instruments, positions, commitments, costs, allowance, at, policy=None):
+    require_stock_id(instrument)
     policy=policy or RiskConfig(); policy.validate(); reasons=[]
     require(type(quantity) is int and quantity>0,'positive whole shares required')
     require(0<stop<low<=high and equity>0 and min(buying_power,gross,allowance)>=0,'invalid risk inputs')

@@ -7,7 +7,7 @@ from typing import Literal
 import sqlite3
 import json
 from config import Validated, ConfigError, canonical_json, from_dict
-from data_records import digest
+from data_records import digest, require_stock_id
 from execution_engine import exact, require
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +88,7 @@ def reconstruct(records, account_id, as_of):
                 require(r.parent in reserves and a==reserves[r.parent],'release must match live reservation')
                 del reserves[r.parent]
             elif r.kind=='BUY':
+                require_stock_id(r.instrument)
                 require(r.instrument and r.series and r.quantity>0 and r.instrument not in held,'invalid/pyramiding purchase')
                 require(a>0,'zero-consideration purchase unsupported')
                 require(r.parent in reserves and a<=reserves[r.parent],'purchase reservation missing/insufficient')

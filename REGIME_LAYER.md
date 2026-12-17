@@ -1,3 +1,38 @@
+# Synthetic NIFTY 50 price-index replay
+
+Use `replay_index(series, config, benchmark, initialization_start, decisions)`.
+The immutable FixtureSeries must contain a generated NIFTY_50 price-index request.
+Supply BenchmarkBinding with instrument NIFTY_50, provider SYNTHETIC,
+version Upstox-V3-index-days-1, an evidence reference and aware availability.
+The initialization date must equal request.start. The inclusive decision ceiling
+is series.decision. Each cutoff must fall inside the exchange-date request.
+An unfinished session on the cutoff date blocks this daily evaluation. An explicit
+closure can reuse the prior session but never adds a confirmation.
+
+For each cutoff, replay asks the adapter for that day's visible prefix. It compares
+instants in UTC, keeps Asia/Kolkata trading dates and checks the calendar, source,
+binding, coverage and effective actions. A conflicting stock listing for this
+index is rejected. Structural mismatches and an incompatible snapshot pin raise
+ConfigError. Rejected data yields UNKNOWN with reasons and no current eligibility.
+A changed consumed prefix clears confirmation. Two fresh completed sessions are
+required after that rejection. All numerical calculations, classification, vetoes
+and confirmation transitions share the existing replay implementation.
+
+The optional config.data.snapshot_sha256 pin is digest(series), including the
+request, full synthetic release archive in supplied order, metadata and ceiling.
+A changed archive requires a new pin. Without changing the config, request or
+calendar, appending future releases to an unpinned archive leaves earlier
+results unchanged. history_sha256 binds the visible observation hashes,
+initialization, identities, calendar, binding and config. Each observation
+links to its exact release. Keep the archive separately for provenance checks.
+
+IndexRegimeResult has basis NONTRADABLE_PRICE_INDEX. entry_eligible describes
+only the regime gate. trade_authorized is always false. The separate diagnostic
+type fails the stock suitability request's exact-type check. Stock strategy
+continues to require the previous Snapshot replay. No monthly strategy bridge,
+real market integration or execution authority is included. The following
+original specification remains applicable to the existing Snapshot interface.
+
 # Prompt 4 — approved synthetic daily market regime, output contract 1.0
 
 Local approved Prompt 4 package based on primary main f53204c75dc2b6f1274eb9196a28d4f9211f95f2.

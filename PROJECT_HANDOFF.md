@@ -1,3 +1,24 @@
+# Offline NIFTY 50 regime integration · local candidate for independent review
+
+Release e842f5061ab1c80852ff72e08831e4765423850a closed the adapter.
+Secondary 3c829506c2a56ec7a8eb6904eaae498c61a12113 has the same tree
+35f6854006ae990f71fc39e93191871a702ca976. The baseline suite had 523 tests.
+Preserve the unrelated REAL_DATA_EVIDENCE.md edit. No publication authorized.
+
+Read REGIME_LAYER.md and UPSTOX_ADAPTER.md first. Check the candidate with
+`sha256sum -c INDEX_BENCHMARK_REVIEW.sha256` and run the commands in TEST_RESULTS.md.
+The historical UPSTOX_REVIEW.sha256 describes the published tree only.
+Review upstox_adapter.py and regime_detector.py with tests/test_index_benchmark.py.
+Inspect data_records.py and the stock-only guards in strategy.py, execution_engine.py,
+risk_manager.py and ledger.py. README.md links the new entry point.
+
+Independently generate at least 211 releases. Challenge parity with the approved
+synthetic index fixture, an extreme range, delayed and conflicting releases,
+revisions across cutoffs, repeated local hours, stale coverage and incorrect pins.
+Verify no recommendation, sizing, execution or holding can result from the index.
+Use generated data only. Real research, holdout evaluation and submission remain
+blocked. Stop after a read-only verdict. Earlier handoff sections are historical.
+
 # Offline Upstox adapter · F1–F3 corrected locally, independent re-review pending
 
 Primary dfb9ae6c586d4108fd6d99dceba02233c17816c0, release tree
