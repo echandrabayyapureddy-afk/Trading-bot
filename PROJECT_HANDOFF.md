@@ -1,3 +1,24 @@
+# Offline Upstox adapter · F1–F3 corrected locally, independent re-review pending
+
+Primary dfb9ae6c586d4108fd6d99dceba02233c17816c0, release tree
+7c6d25364716b08729f71abceee8eb22da8e1293. Preserve the prior uncommitted
+REAL_DATA_EVIDENCE.md intake separately. Earlier release notes follow unchanged.
+
+Read UPSTOX_ADAPTER.md, upstox_adapter.py and tests/test_upstox_adapter.py.
+Use the commands in TEST_RESULTS.md. Independently challenge delayed revisions,
+missing or invalid sessions, binding conflicts, HTTP failures and index separation.
+Review data_records.UPSTOX_EQUITY_SOURCE and regime_detector.replay with
+211 completed synthetic stock sessions and matching pins. Verify zero indicator
+calls, UNKNOWN and no eligibility, then check a genuine synthetic index control.
+Check both readers immediately before, at and after each release. Include padded
+valid JSON, empty HTTP 429, blank HTTP 200 and nested nonfinite JSON constants.
+Verify exact raw provenance and no partial output. The incoming six-file review
+manifest was 13636c420bdabcf31c04e8201d9b456e505bb01ef33612c83226b2e4921410d2.
+Check the eight candidate files against UPSTOX_REVIEW.sha256 using
+`sha256sum -c UPSTOX_REVIEW.sha256`. The manifest excludes itself and the
+unrelated supplier intake. The adapter uses synthetic releases only. No real
+authorization, broker access, holdout evaluation or Prompt 12 work is included.
+
 # Restricted development reader engineering phase closed
 
 The owner approved closure and publication after an independent read-only GO.

@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal as D, Context, localcontext, DecimalException
 from typing import Literal
 from config import BotConfig, RegimeConfig, Validated, ConfigError, content_hash
-from data_records import Snapshot, DailyBar, IST, digest
+from data_records import Snapshot, DailyBar, IST, digest, UPSTOX_EQUITY_SOURCE
 from data_validator import daily_as_of
 
 Regime = Literal['TRENDING_UP', 'TRENDING_DOWN', 'SIDEWAYS', 'HIGH_RISK']
@@ -237,6 +237,9 @@ def replay(snapshot: Snapshot, config: BotConfig, benchmark: BenchmarkBinding,
             if quality.status != 'VALID':
                 reasons.append('daily_quality_rejected')
             reasons.extend(quality.reasons)
+            if ((benchmark.provider, benchmark.provider_version) == UPSTOX_EQUITY_SOURCE
+                    or any((b.provider, b.provider_version) == UPSTOX_EQUITY_SOURCE for b in bars)):
+                reasons.append('equity_source_cannot_supply_benchmark')
             if benchmark.available_at > decision:
                 reasons.append('benchmark_evidence_unavailable')
             if config.data.calendar_version is not None and config.data.calendar_version != snapshot.calendar.version:

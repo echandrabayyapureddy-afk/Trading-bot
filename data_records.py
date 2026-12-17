@@ -9,6 +9,8 @@ from zoneinfo import ZoneInfo
 from config import Validated, ConfigError, utc_instant
 
 IST = ZoneInfo('Asia/Kolkata')
+# Only equity DailyBars use this source. Index observations are separate.
+UPSTOX_EQUITY_SOURCE = ('SYNTHETIC', 'Upstox-V3-days-1')
 
 
 def canonical(value):

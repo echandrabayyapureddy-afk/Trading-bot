@@ -1,3 +1,40 @@
+# Offline Upstox corrections F1-F3 | local re-review candidate
+
+Synthetic only. Focused results in command order were 18, 58, 45, 13, 50,
+39 and 19 passed. Full suite 523 passed in 107.367s. No failures, errors,
+skips or reported warnings. Five tests added since the 518-test candidate.
+Separate in-memory checks temporarily removed the source rejection, rejected
+blank bodies eagerly and allowed nonfinite constants. Each change caused its
+corresponding regression to fail or error as expected.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python -W error -m unittest discover -s tests -p test_upstox_adapter.py -q
+for suite in data_layer regime_detector restricted_development config contracts review_regressions; do
+  PYTHONDONTWRITEBYTECODE=1 python -W error -m unittest discover -s tests -p "test_${suite}.py" -q
+done
+PYTHONDONTWRITEBYTECODE=1 python -W error -m unittest discover -s tests -q
+git diff --check
+sha256sum -c UPSTOX_REVIEW.sha256
+```
+
+Historical results below predate the corrections.
+
+# Offline Upstox candidate (local, pending independent review)
+
+Python 3.12.16, synthetic fixtures only. Full baseline 505 passed before code changes.
+After implementation, the commands below passed 13, 58, 13 and 518 tests respectively.
+Zero failures, errors, skips or reported warnings. Focused counts overlap the full suite.
+An additional synthetic Feb 3 segmented-session probe rejected 10:00 IST release
+and accepted the 12:00 IST final close. No authenticated API checks.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python -W error -m unittest discover -s tests -p test_upstox_adapter.py -q
+PYTHONDONTWRITEBYTECODE=1 python -W error -m unittest discover -s tests -p test_data_layer.py -q
+PYTHONDONTWRITEBYTECODE=1 python -W error -m unittest discover -s tests -p test_restricted_development.py -q
+PYTHONDONTWRITEBYTECODE=1 python -W error -m unittest discover -s tests -q
+git diff --check
+```
+
 # Development-data readiness preparation · closure verification
 
 The independent review recommended GO for preparation. Before closure edits,

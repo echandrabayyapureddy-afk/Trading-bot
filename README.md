@@ -1,3 +1,9 @@
+## Offline Upstox historical candle fixtures · pending review
+
+See [UPSTOX_ADAPTER.md](UPSTOX_ADAPTER.md) for synthetic V3 equity and
+nontradable benchmark decoding. No account, token or installation is needed.
+Real data access and research remain blocked.
+
 # Development-data readiness preparation · closed
 
 The independently reviewed metadata check and synthetic loader probe are approved.
