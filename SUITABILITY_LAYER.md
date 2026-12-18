@@ -1,3 +1,34 @@
+# Synthetic index-backed report verification
+
+Build `IndexRequest(signal, regime, stock_price, expires_at, digest(plan))`
+from the last strategy pair. Pass `index_plans={stock_id: plan}` and
+`index_series=series` to weekly_report, or index_plan and index_series to
+evaluate. Keep plans and archives in a trusted fixture context separate from
+the proposed row. For example, see BridgeTests.test_a_and_b_through_weekly_report.
+
+The report rebuilds the full decision from those inputs, compares the canonical
+pair and separately checks every completed level visible at report time. A
+correction, changed listing, unsupported action, stale archive or missing plan
+blocks ranking. Replaying an opening does not advance confirmation. The report
+binds the plan digest and revalidation flags any changed digest. The caller
+must retain the original inputs for reproduction. Hashes cannot authenticate a
+fixture producer or prove that a supplied decision schedule was complete.
+
+At an opening, completed price history still ends at the prior completed
+session. Separately check benchmark metadata through the Asia/Kolkata report
+date. A stock identity visible by available_at blocks if active on that date
+or covering any consumed session. A known unsupported action after the start
+of the series through that date blocks from known_at, even if supporting
+evidence arrives later. Compare visibility as UTC instants, inclusive. Future
+announcements and future effective dates alone do not block. No intraday
+index level is consumed. The plan digest must match even if every other
+request field agrees with independently reconstructed evidence.
+
+The original Request contract below still relies on trusted upstream legacy
+fixtures. It cannot carry IndexRegimeResult or rank adapter equity. Price,
+liquidity, sizing and fees use stock inputs only. No review-to-submission
+bridge, live permissions or authenticated supplier validation are added.
+
 # Prompt 8 — synthetic suitability and human review, contract REVIEW-1
 
 Local implementation on Prompt 7 primary e93f63259e51cfc0589a219ee6ec933afee8c499.

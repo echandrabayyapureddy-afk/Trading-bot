@@ -3,11 +3,12 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal as D, localcontext, DecimalException
 from typing import Literal, Protocol
-from config import BotConfig, StrategyConfig, RegimeConfig, Candidate, Validated, ConfigError, content_hash
-from data_records import Snapshot, IST, digest, require_stock_id
+from config import BotConfig, StrategyConfig, RegimeConfig, Candidate, Validated, ConfigError, content_hash, utc_instant
+from data_records import Snapshot, IST, digest, require_stock_id, UPSTOX_INDEX_SOURCE, UPSTOX_EQUITY_SOURCE
 from data_validator import daily_as_of
 from data_fetcher import period_bounds, completed_candle
-from regime_detector import BenchmarkBinding, RegimeResult, replay as regime_replay, NUMERIC
+from regime_detector import BenchmarkBinding, RegimeResult, replay as regime_replay, replay_index, NUMERIC
+from upstox_adapter import FixtureSeries
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +111,7 @@ class StrategyResult(Validated):
     config_sha256: str
     initialization_start: date
     available_at: datetime
-    strategy_version: Literal['EMA_CROSS_1.0'] = 'EMA_CROSS_1.0'
+    strategy_version: Literal['EMA_CROSS_1.0', 'EMA_CROSS_INDEX_1.0'] = 'EMA_CROSS_1.0'
     basis: Literal['RAW'] = 'RAW'
     downstream_checks: tuple[str, ...] = ('portfolio_cash_risk', 'approval', 'manual_placement',
         'broker_profiles', 'protection_reconciliation', 'operator_delay_operational_unapproved')
@@ -234,27 +235,127 @@ def entry_price_issues(levels, price, session):
     return tuple(issues)
 
 
+@dataclass(frozen=True, slots=True)
+class IndexPlan(Validated):
+    """Trusted synthetic replay inputs, provisioned separately from a proposed row."""
+    instrument_id: str
+    equity_start: date
+    equity_sha256: str
+    binding: BenchmarkBinding
+    index_start: date
+    index_sha256: str
+    index_config: BotConfig
+    decisions: tuple[datetime, ...]
+    tick: TickEvidence | None
+    resolutions: tuple[ExitResolution, ...] = ()
+
+    def validate(self):
+        require_stock_id(self.instrument_id)
+        if not self.decisions or any(utc_instant(a) > utc_instant(b)
+                                     for a, b in zip(self.decisions, self.decisions[1:])):
+            raise ConfigError('chronological decision schedule required')
+
+    def equity_issue(self, stock, config):
+        data = config.data
+        if (data.provider, data.provider_version) != UPSTOX_EQUITY_SOURCE:
+            return 'equity_source_mismatch'
+        if data.calendar_version != stock.calendar.version:
+            return 'equity_calendar_mismatch'
+        if digest(stock) != self.equity_sha256 or data.snapshot_sha256 not in (None, self.equity_sha256):
+            return 'equity_snapshot_pin_mismatch'
+        return None
+
+    def check_index(self, stock, config, series):
+        if type(series) is not FixtureSeries or series.request.basis != 'NIFTY_50_PRICE_INDEX':
+            raise ConfigError('index_archive_missing')
+        if digest(series) != self.index_sha256:
+            raise ConfigError('index_snapshot_pin_mismatch')
+        if digest(stock.calendar) != digest(series.metadata.calendar):
+            raise ConfigError('index_calendar_mismatch')
+        # Only the two source identities and snapshot pins may differ.
+        data = self.index_config.data
+        if ((data.provider, data.provider_version) != UPSTOX_INDEX_SOURCE or
+                replace(config, data=replace(config.data, provider=data.provider,
+                        provider_version=data.provider_version, snapshot_sha256=data.snapshot_sha256))
+                != self.index_config):
+            raise ConfigError('index_config_or_source_mismatch')
+
+
+def _index_month(series, plan, regime, decision):
+    if regime is None or regime.data_status != 'VALID':
+        raise ConfigError('index_evidence_rejected')
+    cal = series.metadata.calendar
+    cutoff = utc_instant(decision)
+    first, end = latest_period(cal, cutoff, 'MONTHLY')
+    sessions = cal.sessions(first, end, cutoff)
+    if plan.index_start > first:
+        raise ConfigError('incomplete_month_history')
+    visible = series.completed_index_at(cutoff)
+    if tuple(map(digest, visible)) != regime.source_lineage:
+        raise ConfigError('monthly_regime_vintage_mismatch')
+    levels = tuple(b for b in visible if b.trading_date < end)
+    if not levels or levels[-1].trading_date != sessions[-1].trading_date:
+        raise ConfigError('missing_month_end')
+    value = ema(tuple(b.close for b in levels), plan.index_config.regime.ema_period)[-1]
+    if value is None:
+        raise ConfigError('monthly_ema_warmup')
+    last = levels[-1]
+    available = max(utc_instant(cal.available_at), utc_instant(plan.binding.available_at),
+                    *(b.available_at for b in levels))
+    lineage = digest((first, end, plan.index_start, digest(cal), digest(plan.binding),
+                      tuple(map(digest, levels))))
+    return MonthlyEvidence(first, end, last.trading_date, last.close, value, available,
+                           lineage, last.close > value)
+
+
 class EMACrossoverStrategy:
+    def replay_index(self, snapshot, config, plan, series):
+        """Produce (stock signal, independently replayed index context) at each cutoff."""
+        if type(plan) is not IndexPlan or type(snapshot) is not Snapshot or type(config) is not BotConfig:
+            raise ConfigError('typed equity snapshot, config and index plan required')
+        failure = None
+        try:
+            plan.check_index(snapshot, config, series)
+            regimes = replay_index(series, plan.index_config, plan.binding, plan.index_start, plan.decisions)
+        except ConfigError as error:
+            # Benchmark failure must not stop equity exit monitoring.
+            failure = str(error)
+            regimes = (None,) * len(plan.decisions)
+        signals = self._run(snapshot, config, plan.instrument_id, plan.equity_start, plan.decisions,
+                            series, plan.binding, plan.index_start, regimes, plan.tick,
+                            plan.resolutions, plan, failure)
+        return tuple(zip(signals, regimes, strict=True))
+
     def replay(self, snapshot, config, instrument_id, initialization_start, decisions, *,
                benchmark_snapshot, benchmark, benchmark_start, regimes, tick, resolutions=()):
+        # Bind supplied evidence to an independently reproducible Prompt 4 replay,
+        # including confirmation history, benchmark, config, vintage and cutoff.
+        expected=regime_replay(benchmark_snapshot,config,benchmark,benchmark_start,decisions)
+        if type(regimes) is not tuple or regimes!=expected:
+            raise ConfigError('regime evidence does not match causal replay')
+        return self._run(snapshot, config, instrument_id, initialization_start, decisions,
+                         benchmark_snapshot, benchmark, benchmark_start, expected, tick, resolutions)
+
+    def _run(self, snapshot, config, instrument_id, initialization_start, decisions,
+             benchmark_snapshot, benchmark, benchmark_start, regimes, tick, resolutions,
+             plan=None, failure=None):
         if type(snapshot) is not Snapshot or type(config) is not BotConfig:
             raise ConfigError('typed snapshot and config required')
         config.validate()
         if config.strategy!=replace(StrategyConfig(),candidate=config.strategy.candidate) or config.regime!=RegimeConfig() or config.execution.operator_delay_sessions!=1:
             raise ConfigError('approved baseline only')
         require_stock_id(instrument_id)
-        # Bind supplied evidence to an independently reproducible Prompt 4 replay,
-        # including confirmation history, benchmark, config, vintage and cutoff.
-        expected=regime_replay(benchmark_snapshot,config,benchmark,benchmark_start,decisions)
-        if type(regimes) is not tuple or regimes!=expected:
-            raise ConfigError('regime evidence does not match causal replay')
         if type(resolutions) is not tuple or any(type(r) is not ExitResolution for r in resolutions):
             raise ConfigError('typed resolutions required')
+        # Reject unbound stock inputs even when the independent index check failed.
+        equity_issue = plan.equity_issue(snapshot, config) if plan is not None else None
         out=[]; opportunity=None; intent=None; consumed=(); last_valid=None; last_week=None; consumed_ids=()
         for decision,regime in zip(decisions,regimes):
             reasons=[]; bars=(); ids=(); fast=slow=atr=None; monthly=None; session=None
             data_status='VALID'
             try:
+                if equity_issue:
+                    raise ConfigError(equity_issue)
                 end=decision.astimezone(IST).date()+timedelta(days=1)
                 sessions=snapshot.calendar.sessions(initialization_start,end,decision)
                 complete=[s for s in sessions if s.segments[-1].closes<=decision]
@@ -305,16 +406,24 @@ class EMACrossoverStrategy:
                 data_status='REJECTED';reasons.append(str(exc))
             if config.strategy.candidate==Candidate.B:
                 try:
-                    monthly=monthly_evidence(benchmark_snapshot,config,benchmark,benchmark_start,decision)
+                    if plan is None:
+                        monthly=monthly_evidence(benchmark_snapshot,config,benchmark,benchmark_start,decision)
+                    else:
+                        monthly=_index_month(benchmark_snapshot,plan,regime,decision)
                     if not monthly.passes: reasons.append('monthly_filter_failed')
                 except (ConfigError,DecimalException) as exc: reasons.append('monthly_unavailable:'+str(exc))
-            if not regime.entry_eligible: reasons.append('regime_entry_blocked')
-            if regime.session!=session: reasons.append('regime_session_mismatch')
+            if plan is None and bars and (bars[-1].provider, bars[-1].provider_version) == UPSTOX_EQUITY_SOURCE:
+                reasons.append('adapter_equity_requires_index_replay')
+            if failure:
+                reasons.append('index_unavailable:'+failure)
+            if regime is None or not regime.entry_eligible: reasons.append('regime_entry_blocked')
+            if regime is None or regime.session!=session: reasons.append('regime_session_mismatch')
             if opportunity is None or opportunity.state!='ACTIVE': reasons.append('no_active_opportunity')
             elif opportunity.levels is None: reasons.append('frozen_proposal_unavailable')
             elif bars and bars[-1].close<=opportunity.levels.stop: reasons.append('at_or_below_frozen_stop')
             if intent and intent.resolved_at is None: reasons.append('unresolved_ordinary_exit')
             out.append(StrategyResult(instrument_id,config.strategy.candidate,decision,session,data_status,
                 tuple(sorted(set(reasons))),fast,slow,atr,opportunity,intent,monthly,digest(regime),not reasons,
-                tuple(digest(b) for b in bars),ids,digest(snapshot.calendar),content_hash(config),initialization_start,decision))
+                tuple(digest(b) for b in bars),ids,digest(snapshot.calendar),content_hash(config),initialization_start,decision,
+                strategy_version='EMA_CROSS_INDEX_1.0' if plan else 'EMA_CROSS_1.0'))
         return tuple(out)

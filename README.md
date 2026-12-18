@@ -1,3 +1,12 @@
+## Offline benchmark-to-strategy integration · local review candidate
+
+The NIFTY 50 benchmark release closed at bb868c11. Its earlier pending headings
+are historical. This candidate uses generated equity and separate nontradable
+index fixtures to produce weekly synthetic stock reports. Follow
+[the replay contract](STRATEGY_LAYER.md) and [report checks](SUITABILITY_LAYER.md).
+See tests/test_index_strategy.py for a complete example. No credentials or network
+are needed. Real research, submission and live use remain blocked.
+
 ## Offline NIFTY 50 regime integration · independent review pending
 
 [Regime replay](REGIME_LAYER.md) now accepts generated price-index releases via

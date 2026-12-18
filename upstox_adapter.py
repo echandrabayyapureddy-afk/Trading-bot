@@ -1,5 +1,5 @@
 """Offline V3 days/1 fixture decoder. No transport, credentials or research access."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 import json
@@ -212,3 +212,19 @@ class FixtureSeries:
         # Replay may use the complete exchange-day prefix, never an arbitrary shorter tail.
         end = self.decision.astimezone(IST).date() + timedelta(days=1) if decision_prefix else None
         return tuple(group[-1] for group in self._decode(end).values())
+
+    def completed_index_at(self, at):
+        """Recheck the last completed session at a later intraday report cutoff."""
+        if self.request.basis != 'NIFTY_50_PRICE_INDEX':
+            raise ConfigError('index archive required')
+        cutoff = utc_instant(at)
+        end = cutoff.astimezone(IST).date() + timedelta(days=1)
+        if cutoff > utc_instant(self.decision) or end > self.request.end:
+            raise ConfigError('stale_index_archive')
+        sessions = self.metadata.calendar.sessions(self.request.start, end, cutoff)
+        completed = [s for s in sessions if utc_instant(s.segments[-1].closes) <= cutoff]
+        if not completed:
+            raise ConfigError('no_completed_session')
+        through = completed[-1].trading_date + timedelta(days=1)
+        history = replace(self, decision=cutoff)._decode(through)
+        return tuple(group[-1] for group in history.values())

@@ -27,10 +27,11 @@ initialization, identities, calendar, binding and config. Each observation
 links to its exact release. Keep the archive separately for provenance checks.
 
 IndexRegimeResult has basis NONTRADABLE_PRICE_INDEX. entry_eligible describes
-only the regime gate. trade_authorized is always false. The separate diagnostic
-type fails the stock suitability request's exact-type check. Stock strategy
-continues to require the previous Snapshot replay. No monthly strategy bridge,
-real market integration or execution authority is included. The following
+only the regime gate. trade_authorized is always false. The original stock
+Request still rejects this type. The offline strategy now reconstructs this
+context from IndexPlan and the fixture archive. Only IndexRequest carries it
+into synthetic suitability replay. See STRATEGY_LAYER.md for the monthly rule.
+No real market integration or execution authority is included. The following
 original specification remains applicable to the existing Snapshot interface.
 
 # Prompt 4 — approved synthetic daily market regime, output contract 1.0

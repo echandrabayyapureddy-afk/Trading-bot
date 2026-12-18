@@ -1,3 +1,68 @@
+# Offline benchmark-to-strategy F1–F3 corrections · independent re-review pending
+
+Incoming 553 tests plus four new synthetic tests. Focused suites in order below
+passed 19, 38, 34, 15, 18, 45 and 55 tests. Full suite passed 557 in 747.882s.
+Zero failures, errors, skips or reported warnings in the corrected suites.
+
+```sh
+export PYTHONDONTWRITEBYTECODE=1
+for suite in index_strategy strategy suitability index_benchmark upstox_adapter regime_detector execution; do
+  python -W error -m unittest discover -s tests -p "test_${suite}.py" -q
+done
+python -W error -m unittest discover -s tests -q
+python -W error development_readiness.py
+git diff --check
+git diff --cached --check
+sha256sum -c INDEX_STRATEGY_REVIEW.sha256
+```
+
+Check untracked files separately against /dev/null with git diff --no-index
+--check. Real research BLOCKED, manifest UNSEALED, no pinned profiles.
+
+- F1. With the original plan and no optional pin, changing November 16 OHLC
+  to 49/50/48/49 previously created an exit and allowed its resolution. Now
+  both calls return REJECTED before stock history. Rebinding the stock restores
+  exit handling even without a benchmark.
+- F2. A November 17 listing or action previously ranked ten shares at the
+  opening. Now visibility at or before 09:00 IST blocks ranking with quantity
+  zero. One microsecond later preserves the control. Both A and B were tested
+  over three effective dates, two evidence types and three visibility times.
+- F3. In an isolated process remove only the plan digest comparison from
+  suitability._verify_index. All 15 incoming tests survived. The new
+  test_only_request_plan_digest_changed failed as intended because the altered
+  request ranked once. Restoring the guard passed. Mutation runs are separate
+  from the corrected suite totals.
+
+## Historical incoming results
+
+# Offline benchmark-to-strategy integration · local review candidate
+
+Baseline 538 plus 15 new synthetic tests. Full suite 553 passed in 126.294s.
+Focused counts in order below were 15, 38, 34, 15, 18, 45 and 55. Included
+in the full suite. Zero failures, errors, skips or reported warnings in final
+runs. Standard library only. No supplier, real data, holdout or broker tests.
+
+```sh
+set -eo pipefail
+for suite in index_strategy strategy suitability index_benchmark upstox_adapter regime_detector execution; do
+  PYTHONDONTWRITEBYTECODE=1 python -W error -m unittest discover -s tests -p "test_${suite}.py" -q 2>&1 | cut -c1-260
+done
+PYTHONDONTWRITEBYTECODE=1 python -W error -m unittest discover -s tests -q 2>&1 | cut -c1-260
+PYTHONDONTWRITEBYTECODE=1 python -W error development_readiness.py
+git diff --check
+git diff --cached --check
+sha256sum -c INDEX_STRATEGY_REVIEW.sha256
+```
+
+Also check new files with git diff --no-index --check against /dev/null.
+A difference exit code of 1 with empty output is expected for new files.
+
+Additional synthetic controls reproduced the same pinned B report twice.
+Changing either archive pin and rebinding the request produced NO TRADE.
+Disabling only suitability._verify_index in process let a rehashed fabricated
+lineage reach ranking. Restoring the check returned NO TRADE. Deliberate
+mutations are outside the suite totals. Real research remains BLOCKED.
+
 # Offline NIFTY 50 benchmark integration | local candidate
 
 Published baseline 523. New synthetic tests 15. Complete run 538 passed in

@@ -1,3 +1,45 @@
+# Offline benchmark-to-strategy integration · awaiting independent read-only review
+
+Primary chinmaymr37/Trading-bot main bb868c11a591c9e97fc003cd63d9c06165f7efa5
+and secondary echandrabayyapureddy-afk/Trading-bot main f9bdf6ab0697adf3a239bdac5dc3868be718344c
+share tree c433f21029f1b45e054cca0180ab5488a93030c0. The release commit
+closed the preceding benchmark milestone with 538 tests. Older status text is historical.
+
+Local branch prompt9-research. Read STRATEGY_LAYER.md and SUITABILITY_LAYER.md
+first. Verify `sha256sum -c INDEX_STRATEGY_REVIEW.sha256` and run TEST_RESULTS.md
+commands. Preserve historical manifests against their own releases and exclude
+the pre-existing REAL_DATA_EVIDENCE.md edit. No new dependencies.
+
+## F1–F3 corrections awaiting separate re-review
+
+Incoming INDEX_STRATEGY_REVIEW.sha256 was
+ea1e20ce1a74c861aaa87938783e6c9e90d62865a24b11e401abdcf7578f0560.
+The ten incoming hashes verified before edits. This round changes strategy.py,
+suitability.py, tests/test_index_strategy.py, STRATEGY_LAYER.md,
+SUITABILITY_LAYER.md, PROJECT_HANDOFF.md, TEST_RESULTS.md and refreshes the
+candidate manifest. The excluded evidence SHA-256 remains
+62092c48f0eff8aaade405af6d1a80b10c0947d2321b3fb224770a6db23e90e8.
+
+Independently repeat the November 16 stock substitution with the initial pin,
+then rebind only the changed stock and remove the benchmark. Verify that only
+valid stock evidence can produce or resolve an exit. Check both candidates for
+listing and action conflicts at the November 17 opening, including historical
+and future controls. Change only the request plan hash and confirm the exact
+rejection reason. In memory, remove only the digest equality in _verify_index
+and confirm test_only_request_plan_digest_changed catches the forged ranking.
+Verify all candidate fingerprints before and after read-only review.
+
+Trace upstox_adapter.FixtureSeries.completed_index_at, strategy.IndexPlan and
+EMACrossoverStrategy.replay_index into suitability.IndexRequest and weekly_report.
+Use tests/test_index_strategy.py as a starting point for independent generated
+fixtures. Challenge the month-end daily EMA, unseen corrections becoming visible
+at report time, altered evidence with recalculated hashes, separate pins, immediate
+veto, recovery, stock-only ranking and persistent exits during benchmark failure.
+
+No implementation or publication beyond this local candidate is authorized.
+Research remains blocked, the real manifest UNSEALED and submission disabled.
+Do not use real observations, evaluate the holdout or start Prompt 12.
+
 # Offline NIFTY 50 regime integration · local candidate for independent review
 
 Release e842f5061ab1c80852ff72e08831e4765423850a closed the adapter.

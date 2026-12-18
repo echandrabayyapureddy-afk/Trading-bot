@@ -1,3 +1,45 @@
+# Synthetic index replay for stock decisions
+
+`EMACrossoverStrategy().replay_index(equity_snapshot, equity_config, plan, series)`
+returns an ordered tuple of (StrategyResult, IndexRegimeResult or None) pairs.
+Use the final pair for an opening report. Each signal has version EMA_CROSS_INDEX_1.0.
+The original Snapshot interface remains for earlier synthetic fixtures. It cannot
+make adapter equity eligible via a substitute Snapshot benchmark.
+
+Provision a frozen IndexPlan independently of the proposal. Supply a stock ID,
+equity start and digest(snapshot), BenchmarkBinding, index request start and
+digest(series), index BotConfig, complete chronological decision tuple, tick
+evidence and any supported exit resolutions. Both archive digests are mandatory
+even without optional configuration snapshot pins. Existing pins still apply.
+The two synthetic Upstox daily sources must use their respective equity and index
+versions, an identical calendar and the same configuration except for source
+identity and snapshot hash. A new archive requires a newly bound plan. A future
+release cannot change earlier visible levels, though the full archive digest and
+any config or proposal referencing that archive will change.
+
+IndexPlan.equity_issue checks the mandatory stock snapshot digest, optional
+configuration digest, equity source and calendar version independently of
+benchmark availability. Failed stock binding returns REJECTED diagnostics
+before reading strategy history. No opportunity, levels, exit or resolution
+can be inferred from that replay. An empty rejected result cannot cancel an
+existing obligation. Retain prior obligations for independent reconciliation.
+The normal per-session checks still apply to correctly bound stock data.
+IndexPlan.check_index checks the separate archive and shared configuration.
+
+The authoritative regime replay consumes each vintage and confirmation history.
+Both paths share one stock calculation, opportunity, frozen levels and exit
+lifecycle. Missing index evidence blocks entries while valid stock observations
+can still generate, retain or resolve ordinary exits. A does not require a
+month. B additionally selects the latest calendar month whose last scheduled
+session closed by the decision. Missing history blocks the filter without
+falling back to an older month. Match every selected level against the regime
+lineage, then apply the existing SMA-seeded daily EMA200 from the pinned start
+through the final session of that month. Its close must strictly exceed that
+EMA. Availability includes the calendar, binding and all contributing releases.
+A revision visible at a later decision can change that snapshot and reset
+confirmation. Neither incomplete November levels nor later releases enter an
+October calculation at an earlier cutoff.
+
 # Prompt 5 approved closure and publication — 2026-11-12
 
 The user reports an independent re-review GO and explicitly approves Prompt 5
